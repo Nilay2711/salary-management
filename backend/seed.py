@@ -31,10 +31,10 @@ from sqlalchemy.orm import Session
 
 from app.db import Base, SessionFactory, engine
 from app.enums import Department, Level, SalaryChangeReason
-from app.models import Currency, Employee, Salary
+from app.models import USD_RATE_SCALE, Currency, Employee, Salary
 from app.money import to_minor
 
-# code, name, minor unit exponent, USD per unit.
+# code, name, minor unit exponent, USD per unit as an exact decimal string.
 # JPY (exponent 0) and KWD (exponent 3) are included deliberately: they make the
 # per-currency exponent visible in real data rather than only in unit tests.
 CURRENCIES = [
@@ -243,7 +243,7 @@ def seed(session: Session, employee_count: int, rng: Random) -> None:
                 "code": code,
                 "name": name,
                 "minor_unit_exponent": exponent,
-                "usd_per_unit": rate,
+                "usd_rate_micros": int(Decimal(rate) * USD_RATE_SCALE),
             }
             for code, name, exponent, rate in CURRENCIES
         ],
@@ -309,6 +309,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42, help="RNG seed, for reproducibility")
     args = parser.parse_args()
 
+    # The seed script owns the schema. There is no migration tool by design:
+    # the database is generated, never hand-edited, so recreating it is both
+    # simpler and safer than evolving it. Anything a reviewer needs is one
+    # command away.
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
 
     started = time.perf_counter()

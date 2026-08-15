@@ -62,9 +62,9 @@ def currencies(session: Session) -> dict[str, Currency]:
     catches code that assumes hundredths.
     """
     rows = [
-        Currency(code="USD", name="US Dollar", minor_unit_exponent=2, usd_per_unit="1"),
-        Currency(code="INR", name="Indian Rupee", minor_unit_exponent=2, usd_per_unit="0.012"),
-        Currency(code="JPY", name="Japanese Yen", minor_unit_exponent=0, usd_per_unit="0.0067"),
+        Currency(code="USD", name="US Dollar", minor_unit_exponent=2, usd_rate_micros=1_000_000),
+        Currency(code="INR", name="Indian Rupee", minor_unit_exponent=2, usd_rate_micros=12_000),
+        Currency(code="JPY", name="Japanese Yen", minor_unit_exponent=0, usd_rate_micros=6_700),
     ]
     session.add_all(rows)
     session.commit()

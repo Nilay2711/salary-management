@@ -4,9 +4,11 @@ Two decisions are load-bearing here and both are covered by tests:
 
 * Salary is an append-only, effective-dated table rather than a column on
   employees, so history and audit come for free.
-* ``usd_per_unit`` is stored as text, not Numeric. SQLite backs Numeric with
-  REAL, which would route the rate through binary floating point; text keeps
-  it exact and portable.
+* FX rates are stored as integers scaled by a million, not as Numeric or text.
+  SQLite backs Numeric with REAL, and text cannot take part in arithmetic
+  without a float cast - which matters because sorting and aggregating by
+  salary across currencies happens in SQL. Scaled integers multiply exactly in
+  the database and reconstruct exactly as Decimal in Python.
 """
 
 from datetime import date, datetime, timezone
@@ -19,6 +21,11 @@ from app.db import Base
 from app import money
 
 
+# FX rates are held as integers scaled by this factor. Six decimal places is
+# finer than any published rate, and keeps conversion exact in SQL.
+USD_RATE_SCALE = 1_000_000
+
+
 class Currency(Base):
     """A currency, its minor-unit exponent and its rate to the base currency."""
 
@@ -27,8 +34,8 @@ class Currency(Base):
     code: Mapped[str] = mapped_column(String(3), primary_key=True)
     name: Mapped[str] = mapped_column(String(64))
     minor_unit_exponent: Mapped[int] = mapped_column(Integer)
-    # Text, not Numeric: see module docstring.
-    usd_per_unit: Mapped[str] = mapped_column(String(32))
+    # Integer, scaled by USD_RATE_SCALE: see module docstring.
+    usd_rate_micros: Mapped[int] = mapped_column(Integer)
 
     def as_money(self) -> money.Currency:
         """Convert to the framework-free money.Currency.
@@ -39,7 +46,7 @@ class Currency(Base):
         return money.Currency(
             code=self.code,
             minor_unit_exponent=self.minor_unit_exponent,
-            usd_per_unit=Decimal(self.usd_per_unit),
+            usd_per_unit=Decimal(self.usd_rate_micros) / Decimal(USD_RATE_SCALE),
         )
 
 

@@ -69,18 +69,26 @@ def test_persists_employee_with_salary_history(session: Session, currencies):
 
 
 def test_fx_rate_round_trips_as_exact_decimal(session: Session, currencies):
-    """Guards the decision to store rates as text rather than Numeric.
+    """Guards the decision to store rates as scaled integers, not Numeric.
 
     SQLite backs Numeric with REAL, so a rate stored that way passes through
-    binary floating point. Storing the rate as text and parsing to Decimal
-    keeps it exact. If someone later 'simplifies' the column to Numeric, this
-    test fails.
+    binary floating point. Scaled integers stay exact both in SQL arithmetic
+    and on the way back into Python. If someone later 'simplifies' the column
+    to Numeric, this test fails.
     """
     inr = session.get(Currency, "INR")
     rate = inr.as_money().usd_per_unit
 
     assert isinstance(rate, Decimal)
     assert rate == Decimal("0.012")
+
+
+def test_fx_rate_is_stored_as_an_integer(session: Session, currencies):
+    jpy = session.get(Currency, "JPY")
+
+    assert isinstance(jpy.usd_rate_micros, int)
+    assert jpy.usd_rate_micros == 6_700
+    assert jpy.as_money().usd_per_unit == Decimal("0.0067")
 
 
 def test_currency_exposes_money_currency(session: Session, currencies):

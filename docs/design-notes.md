@@ -58,9 +58,16 @@ receives. A base-currency figure is a derived view whose correctness depends on 
 changes over time. Store facts, derive views. Converting on write destroys the original, and
 every subsequent rate correction silently rewrites historical records.
 
-**Rate direction is named explicitly.** The column is `usd_per_unit`: how many USD one unit
-of the currency buys. INR is `0.012`. Names like `rate` or `fx_rate` are ambiguous about
-direction, and inverted conversion is the second most common money bug after floats.
+**Rate direction is named explicitly.** The rate is USD per unit of the currency: how many USD
+one unit buys. INR is `0.012`. Names like `rate` or `fx_rate` are ambiguous about direction, and
+inverted conversion is the second most common money bug after floats.
+
+**Rate storage was revised during the build.** The rate was first stored as text and parsed to
+`Decimal` in Python, since SQLite has no exact decimal type. That held until sorting and
+aggregating salaries across currencies had to happen in SQL — text cannot take part in
+arithmetic without a `CAST(... AS REAL)`, which is precisely the float the design excludes. The
+column is now `usd_rate_micros`, an integer scaled by 10⁶: exact in SQL arithmetic, exact
+returning to Python as `Decimal(micros) / 1_000_000`, and finer than any published FX rate.
 
 **Rejected.** Storing a pre-converted `usd_amount_minor` alongside the local amount. It is
 faster to query and immediately becomes stale, giving two numbers that disagree and no rule
@@ -162,7 +169,7 @@ currencies
   code                TEXT     PK        -- 'USD', 'INR', 'JPY'
   name                TEXT
   minor_unit_exponent INTEGER            -- 2, 2, 0
-  usd_per_unit        NUMERIC            -- 1.0, 0.012, 0.0067
+  usd_rate_micros     INTEGER            -- 1000000, 12000, 6700 (USD per unit x 10^6)
 
 employees
   id             INTEGER  PK             -- surrogate key, never shown in the UI
@@ -202,7 +209,7 @@ erDiagram
         string  code PK
         string  name
         int     minor_unit_exponent
-        decimal usd_per_unit
+        int     usd_rate_micros
     }
     EMPLOYEES {
         int     id PK
