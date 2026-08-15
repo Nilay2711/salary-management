@@ -14,13 +14,19 @@ from app.enums import Department, Level, SalaryChangeReason
 
 
 class SalaryOut(BaseModel):
-    """One salary record as returned by the API."""
+    """One salary record as returned by the API.
+
+    Both the local amount and its base-currency equivalent are exposed, as
+    integer minor units. Local is the fact; USD is the derived view used for
+    comparison across countries.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
     amount_minor: int
     currency_code: str
     formatted: str
+    usd_amount_minor: int
     effective_from: date
     reason: SalaryChangeReason
 
@@ -50,6 +56,25 @@ class EmployeeDetail(EmployeeSummary):
 
     current_salary: SalaryOut | None
     salary_history: list[SalaryOut]
+
+
+class EmployeeListItem(EmployeeSummary):
+    """An employee as shown in the directory, with the salary in force."""
+
+    current_salary: SalaryOut | None
+
+
+class EmployeePage(BaseModel):
+    """One page of the employee directory.
+
+    `total` is the count of matching employees, not of the page, so the UI can
+    render "1,247 employees match" and offer page numbers.
+    """
+
+    items: list[EmployeeListItem]
+    total: int
+    page: int
+    page_size: int
 
 
 class SalaryChangeIn(BaseModel):

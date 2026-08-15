@@ -268,6 +268,48 @@ the answer at roughly ten times this data volume, and is not built now.
 - The target is roughly 200ms or less for list and analytics endpoints on the seeded dataset.
   Query plans are checked with `EXPLAIN QUERY PLAN` where a query is non-trivial.
 
+### Cross-currency comparison in SQL
+
+Sorting or aggregating by salary requires converting to the base currency, which needs both
+the FX rate and the difference in minor-unit exponents. Doing that in Python would mean
+loading every row. The conversion is therefore an integer SQL expression:
+
+```
+value = amount_minor * usd_rate_micros * 10^(MAX_EXPONENT - minor_unit_exponent)
+```
+
+Scaling every currency *up* to a common exponent avoids division, so the expression stays
+integer with no `CAST(... AS REAL)` anywhere. The result is USD scaled by a constant factor,
+which orders and sums correctly; it is divided back down once, at display.
+
+### Measured
+
+10,000 employees, 26,466 salary records, page size 25, median of five runs:
+
+| Query | Time |
+|---|---|
+| Unfiltered first page | 73 ms |
+| Sorted by salary in USD | 81 ms |
+| Filtered by department (3,318 matches) | 94 ms |
+| Name search (328 matches) | 100 ms |
+| Deep page (offset 7,475) | 96 ms |
+| Filter and sort combined | 95 ms |
+
+Plans confirm `ix_salaries_employee_effective` serves the window function and
+`ix_employees_department` serves the department filter. The single-employee lookup is a direct
+index seek.
+
+**Known ceiling.** Each list request materialises the latest-salary set across all salary rows;
+the plan shows SQLite building a transient index over it, which is the bulk of the ~70ms floor.
+Well inside target at this size, so it is left alone. If the organisation grew by an order of
+magnitude, the fix is to denormalise `current_salary_minor` onto `employees`, maintained on
+write, keeping the effective-dated table as the source of truth.
+
+**Pagination.** Offset-based, because HR needs a total count and the ability to jump to a page,
+neither of which keyset pagination provides. Offset degrades on very deep pages; measured at
+offset 7,475 it does not, so it stays. Keyset would be the answer at a much larger scale, at the
+cost of losing page numbers.
+
 ## Testing approach
 
 - In-memory SQLite, with a fresh database per test, keeps the suite fast and isolated.

@@ -31,6 +31,25 @@ class Level(StrEnum):
     L6 = "L6"
 
 
+class SortKey(StrEnum):
+    """Permitted sort orders for the employee list.
+
+    An enum rather than a free-text parameter: sort keys map to column
+    expressions through a lookup, so a user-supplied string never reaches SQL.
+    """
+
+    NAME_ASC = "name_asc"
+    NAME_DESC = "name_desc"
+    CODE_ASC = "code_asc"
+    CODE_DESC = "code_desc"
+    DEPARTMENT_ASC = "department_asc"
+    DEPARTMENT_DESC = "department_desc"
+    HIRE_DATE_ASC = "hire_date_asc"
+    HIRE_DATE_DESC = "hire_date_desc"
+    SALARY_ASC = "salary_asc"
+    SALARY_DESC = "salary_desc"
+
+
 class SalaryChangeReason(StrEnum):
     INITIAL = "initial"
     ANNUAL_REVIEW = "annual_review"
