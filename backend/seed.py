@@ -179,8 +179,11 @@ def _salary_history(
     years = max((TODAY - hire_date).days // 365, 0)
     raise_count = min(years, rng.randint(0, 4))
 
+    # Built newest-first: start from where the employee is now and walk each
+    # raise backwards. A reason describes the record it produced, so the reason
+    # drawn with a raise belongs to the newer of the two amounts.
     amounts_usd = [target_usd]
-    reasons = [SalaryChangeReason.INITIAL]
+    reasons = []
     for _ in range(raise_count):
         if rng.random() < 0.25:
             step, reason = rng.uniform(1.15, 1.26), SalaryChangeReason.PROMOTION
@@ -189,10 +192,12 @@ def _salary_history(
         amounts_usd.append(amounts_usd[-1] / step)
         reasons.append(reason)
 
-    # Built newest-first above; flip so index 0 is the initial salary.
+    # The oldest record is the starting salary, never a raise.
+    reasons.append(SalaryChangeReason.INITIAL)
+
+    # Flip both so index 0 is the earliest record.
     amounts_usd.reverse()
-    reasons = list(reversed(reasons))
-    reasons[0] = SalaryChangeReason.INITIAL
+    reasons.reverse()
 
     span = max((TODAY - hire_date).days, 1)
     offsets = sorted(rng.randint(0, span) for _ in range(raise_count))

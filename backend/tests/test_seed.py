@@ -68,6 +68,38 @@ def test_seed_produces_different_data_for_a_different_seed(new_session):
     assert amounts(first) != amounts(second)
 
 
+def test_seed_marks_only_the_earliest_record_as_initial(session: Session):
+    """Exactly one 'initial' per employee, and it is their oldest record.
+
+    Later records are raises. Getting this backwards produces data where every
+    current salary reads as 'initial', which is nonsense to an HR manager.
+    """
+    seed(session, employee_count=100, rng=Random(42))
+
+    rows = session.execute(
+        select(Salary.employee_id, Salary.effective_from, Salary.reason).order_by(
+            Salary.employee_id, Salary.effective_from, Salary.id
+        )
+    ).all()
+
+    by_employee: dict[int, list[str]] = {}
+    for employee_id, _, reason in rows:
+        by_employee.setdefault(employee_id, []).append(reason)
+
+    for reasons in by_employee.values():
+        assert reasons[0] == "initial"
+        assert "initial" not in reasons[1:]
+
+
+def test_seed_produces_raises_not_only_initial_records(session: Session):
+    seed(session, employee_count=100, rng=Random(42))
+
+    reasons = set(session.scalars(select(Salary.reason)).all())
+
+    assert "annual_review" in reasons
+    assert "promotion" in reasons
+
+
 def test_seed_includes_a_zero_exponent_currency(session: Session):
     """JPY is seeded on purpose so the exponent design is exercised by real data."""
     seed(session, employee_count=50, rng=Random(42))
