@@ -18,18 +18,40 @@ from app.db import Base, get_session
 from app.models import Currency
 
 
-@pytest.fixture
-def session() -> Session:
-    """A session backed by an empty in-memory database."""
+def _new_session() -> Session:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
     Base.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        yield db_session
-    engine.dispose()
+    return Session(engine)
+
+
+@pytest.fixture
+def session() -> Iterator[Session]:
+    """A session backed by an empty in-memory database."""
+    db_session = _new_session()
+    yield db_session
+    db_session.close()
+
+
+@pytest.fixture
+def new_session():
+    """Factory for additional independent databases.
+
+    Needed by tests that compare two runs, such as seed determinism.
+    """
+    created: list[Session] = []
+
+    def _factory() -> Session:
+        db_session = _new_session()
+        created.append(db_session)
+        return db_session
+
+    yield _factory
+    for db_session in created:
+        db_session.close()
 
 
 @pytest.fixture
