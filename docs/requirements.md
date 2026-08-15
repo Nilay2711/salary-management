@@ -37,7 +37,17 @@ The HR Manager should be able to:
 
 ## 5. Assumptions
 
-Clarifications have been requested from Incubyte on currency handling, salary history, and total-compensation scope. Rather than block, the following assumptions are in force and would be revised on confirmation:
+Clarifying questions were raised before development began and answered — see
+[clarifications](clarifications.md). Salary history, total-compensation scope, bulk import, and
+user roles were all confirmed as decisions to own rather than constraints to satisfy. The
+following assumptions are therefore in force:
+
+- **Salary history is maintained**, rather than a single current-salary field. This was left to
+  judgment, and history was judged essential: the system exists to answer questions about how
+  the organisation pays people, and questions such as "when was their last raise" or "what did
+  we pay last year" are unanswerable against a mutable column. Append-only rows also produce an
+  audit trail, which compensation data requires. The cost is resolving latest-per-employee in
+  queries, which is addressed in the design notes.
 
 - Salary means **annual gross base salary**, stored in the employee's local currency.
 - The base currency for all comparison and roll-up is **USD**.

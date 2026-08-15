@@ -15,3 +15,4 @@ Built for the Incubyte engineering assessment.
 
 - [Requirements](docs/requirements.md)
 - [Design notes](docs/design-notes.md)
+- [Clarifications](docs/clarifications.md)
