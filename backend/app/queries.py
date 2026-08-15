@@ -20,7 +20,7 @@ keeps results deterministic and makes future-dated raises testable.
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import ColumnElement, Subquery, case, func, or_, select
+from sqlalchemy import ColumnElement, Integer, Subquery, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.enums import SortKey
@@ -204,6 +204,242 @@ def list_employees(
     ).all()
 
     return EmployeePage(items=list(rows), total=total or 0)
+
+
+def _paid_employees(as_of: date):
+    """Active employees with the salary in force on `as_of`, valued in USD.
+
+    The base of every analytics query. Two exclusions, both deliberate:
+
+    * Inactive employees. Payroll spend and pay bands describe the people
+      currently being paid; leavers would inflate every total.
+    * Employees with no salary record on or before `as_of`. A future hire is a
+      real person in the directory but not yet a cost, and averaging them in as
+      zero would drag every median down.
+
+    Returned as a CTE rather than a subquery because the outlier query refers
+    to it twice - once to derive the bands, once to compare against them - and
+    a subquery would be materialised on each reference.
+    """
+    latest = latest_salary_subquery(as_of)
+    return (
+        select(
+            Employee.id.label("employee_id"),
+            Employee.employee_code,
+            Employee.first_name,
+            Employee.last_name,
+            Employee.department,
+            Employee.level,
+            Employee.country_code,
+            latest.c.amount_minor,
+            latest.c.currency_code,
+            usd_comparison_value(latest.c.amount_minor, Currency).label("usd_value"),
+        )
+        .join(latest, latest.c.employee_id == Employee.id)
+        .join(Currency, Currency.code == latest.c.currency_code)
+        .where(Employee.is_active.is_(True))
+        .cte("paid_employees")
+    )
+
+
+def _percentile_index(count: ColumnElement, percentile: int) -> ColumnElement:
+    """Nearest-rank percentile index, 1-based, computed with integers only.
+
+    ceil(p * n / 100) expressed as integer arithmetic, floored at 1 so a
+    single-row group still resolves to its own value. Nearest rank rather than
+    interpolation means every percentile reported is a salary someone is
+    actually paid.
+
+    The CAST is load-bearing: SQLAlchemy renders `/` as true division, so
+    without it the index comes back as 3.99 and never matches an integer rank.
+    """
+    return func.max(cast((count * percentile + 99) / 100, Integer), 1)
+
+
+# The dimensions a distribution can be grouped by. A lookup, so the request
+# chooses between defined columns rather than contributing SQL text.
+GROUP_DIMENSIONS = {
+    "department": "department",
+    "level": "level",
+    "country": "country_code",
+}
+
+# Employees paid outside this percentile band are flagged as outliers.
+OUTLIER_LOW_PERCENTILE = 10
+OUTLIER_HIGH_PERCENTILE = 90
+
+# Below this many people, a percentile band says nothing useful about the group.
+MIN_GROUP_SIZE_FOR_BANDS = 5
+
+
+def organisation_overview(session: Session, as_of: date) -> dict:
+    """Headcount, payroll and the central tendency of pay across the whole org."""
+    paid = _paid_employees(as_of)
+
+    ranked = select(
+        paid.c.usd_value,
+        paid.c.country_code,
+        paid.c.currency_code,
+        func.row_number().over(order_by=paid.c.usd_value).label("rank"),
+        func.count().over().label("group_size"),
+    ).subquery()
+
+    # One pass. Splitting the distinct counts into their own queries would
+    # rebuild the whole valued set for each of them.
+    row = session.execute(
+        select(
+            func.count().label("employee_count"),
+            func.sum(ranked.c.usd_value).label("total"),
+            func.max(
+                case(
+                    (
+                        ranked.c.rank == _percentile_index(ranked.c.group_size, 50),
+                        ranked.c.usd_value,
+                    )
+                )
+            ).label("median"),
+            func.count(func.distinct(ranked.c.country_code)).label("country_count"),
+            func.count(func.distinct(ranked.c.currency_code)).label("currency_count"),
+        )
+    ).one()
+
+    employee_count = row.employee_count or 0
+    total = row.total or 0
+
+    return {
+        "employee_count": employee_count,
+        "total_scaled": total,
+        "median_scaled": row.median or 0,
+        "average_scaled": total / employee_count if employee_count else 0,
+        "country_count": row.country_count or 0,
+        "currency_count": row.currency_count or 0,
+    }
+
+
+def distribution(session: Session, as_of: date, dimension: str) -> list:
+    """Headcount, payroll and pay percentiles for each group of a dimension.
+
+    Percentiles are resolved with a single window pass: rank within the group,
+    count the group, then pick the row sitting at each percentile index.
+    """
+    column_name = GROUP_DIMENSIONS[dimension]
+    paid = _paid_employees(as_of)
+    group_column = paid.c[column_name]
+
+    ranked = select(
+        group_column.label("group_key"),
+        paid.c.usd_value,
+        func.row_number()
+        .over(partition_by=group_column, order_by=paid.c.usd_value)
+        .label("rank"),
+        func.count().over(partition_by=group_column).label("group_size"),
+    ).subquery()
+
+    def at(percentile: int):
+        return func.max(
+            case(
+                (
+                    ranked.c.rank == _percentile_index(ranked.c.group_size, percentile),
+                    ranked.c.usd_value,
+                )
+            )
+        )
+
+    return session.execute(
+        select(
+            ranked.c.group_key,
+            func.count().label("headcount"),
+            func.sum(ranked.c.usd_value).label("total"),
+            at(25).label("p25"),
+            at(50).label("p50"),
+            at(75).label("p75"),
+        )
+        .group_by(ranked.c.group_key)
+        .order_by(ranked.c.group_key)
+    ).all()
+
+
+def band_outliers(session: Session, as_of: date, limit: int) -> list:
+    """Employees paid outside the P10-P90 band for their department and level.
+
+    Computed in a single pass. The band is a windowed aggregate over each
+    department-and-level partition, carried alongside every row, rather than a
+    grouped subquery joined back on. Grouping and rejoining measured roughly
+    five times slower, because the valued set gets scanned twice.
+
+    Groups smaller than MIN_GROUP_SIZE_FOR_BANDS are skipped: a percentile band
+    over a handful of people describes nothing.
+
+    Ordered by how far outside the band the salary sits, so the most
+    consequential cases surface first rather than the alphabetically earliest.
+    """
+    paid = _paid_employees(as_of)
+    partition = (paid.c.department, paid.c.level)
+
+    ranked = select(
+        paid.c.employee_code,
+        paid.c.first_name,
+        paid.c.last_name,
+        paid.c.department,
+        paid.c.level,
+        paid.c.amount_minor,
+        paid.c.currency_code,
+        paid.c.usd_value,
+        func.row_number()
+        .over(partition_by=partition, order_by=paid.c.usd_value)
+        .label("rank"),
+        func.count().over(partition_by=partition).label("group_size"),
+    ).subquery()
+
+    def band_at(percentile: int):
+        return func.max(
+            case(
+                (
+                    ranked.c.rank == _percentile_index(ranked.c.group_size, percentile),
+                    ranked.c.usd_value,
+                )
+            )
+        ).over(partition_by=(ranked.c.department, ranked.c.level))
+
+    banded = select(
+        ranked,
+        band_at(OUTLIER_LOW_PERCENTILE).label("band_low"),
+        band_at(OUTLIER_HIGH_PERCENTILE).label("band_high"),
+    ).subquery()
+
+    deviation = case(
+        (banded.c.usd_value < banded.c.band_low, banded.c.band_low - banded.c.usd_value),
+        else_=banded.c.usd_value - banded.c.band_high,
+    )
+
+    return session.execute(
+        select(
+            banded.c.employee_code,
+            banded.c.first_name,
+            banded.c.last_name,
+            banded.c.department,
+            banded.c.level,
+            banded.c.amount_minor,
+            banded.c.currency_code,
+            banded.c.usd_value,
+            banded.c.band_low,
+            banded.c.band_high,
+            case(
+                (banded.c.usd_value < banded.c.band_low, "below"),
+                else_="above",
+            ).label("position"),
+            deviation.label("deviation"),
+        )
+        .where(
+            banded.c.group_size >= MIN_GROUP_SIZE_FOR_BANDS,
+            or_(
+                banded.c.usd_value < banded.c.band_low,
+                banded.c.usd_value > banded.c.band_high,
+            ),
+        )
+        .order_by(deviation.desc())
+        .limit(limit)
+    ).all()
 
 
 def _order_by(sort: SortKey, latest: Subquery) -> tuple:

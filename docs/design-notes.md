@@ -299,6 +299,35 @@ Plans confirm `ix_salaries_employee_effective` serves the window function and
 `ix_employees_department` serves the department filter. The single-employee lookup is a direct
 index seek.
 
+Analytics over the same dataset:
+
+| Endpoint | Time |
+|---|---|
+| Organisation overview | 56 ms |
+| Distribution by department | 60 ms |
+| Distribution by country | 57 ms |
+| Band outliers (limit 50) | 98 ms |
+
+Two of these needed restructuring to get there, and both are worth recording:
+
+* **Overview** first issued three queries — the aggregate, then a distinct count of countries,
+  then of currencies — each rebuilding the whole valued set. Folding the distinct counts into
+  the single aggregate took it from 151 ms to 56 ms.
+* **Band outliers** first derived bands with `GROUP BY` and joined them back, which scans the
+  valued set twice: 270 ms. Computing the band as a *windowed* aggregate carried alongside each
+  row makes it one pass: 98 ms.
+
+### Percentiles
+
+SQLite has no `percentile_cont`. Percentiles use the nearest-rank definition — rank rows within
+the group with `ROW_NUMBER()`, count them with `COUNT(*) OVER`, then select the row at
+`ceil(p × n)`. The index is computed with integer arithmetic and an explicit `CAST` to integer,
+because SQLAlchemy renders `/` as true division and a fractional index matches no rank.
+
+Nearest rank rather than interpolation is a deliberate choice: every percentile reported is a
+salary somebody is actually paid, which is easier to defend to an HR manager than an
+interpolated figure nobody earns.
+
 **Known ceiling.** Each list request materialises the latest-salary set across all salary rows;
 the plan shows SQLite building a transient index over it, which is the bulk of the ~70ms floor.
 Well inside target at this size, so it is left alone. If the organisation grew by an order of

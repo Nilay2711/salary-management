@@ -31,6 +31,14 @@ class Level(StrEnum):
     L6 = "L6"
 
 
+class GroupDimension(StrEnum):
+    """Dimensions a pay distribution can be grouped by."""
+
+    DEPARTMENT = "department"
+    LEVEL = "level"
+    COUNTRY = "country"
+
+
 class SortKey(StrEnum):
     """Permitted sort orders for the employee list.
 

@@ -7,10 +7,11 @@ JSON would undo the exactness the storage model exists to guarantee.
 
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.enums import Department, Level, SalaryChangeReason
+from app.enums import Department, GroupDimension, Level, SalaryChangeReason
 
 
 class SalaryOut(BaseModel):
@@ -75,6 +76,62 @@ class EmployeePage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class OrganisationOverview(BaseModel):
+    """Headline compensation figures for the whole organisation.
+
+    All monetary values are USD minor units. Covers active employees who have
+    a salary record in force on the requested date.
+    """
+
+    as_of: date
+    employee_count: int
+    total_payroll_usd_minor: int
+    median_salary_usd_minor: int
+    average_salary_usd_minor: int
+    country_count: int
+    currency_count: int
+
+
+class DistributionGroup(BaseModel):
+    """Pay statistics for one group of a dimension."""
+
+    key: str
+    headcount: int
+    total_usd_minor: int
+    p25_usd_minor: int
+    median_usd_minor: int
+    p75_usd_minor: int
+
+
+class Distribution(BaseModel):
+    """Pay statistics grouped by department, level or country."""
+
+    as_of: date
+    dimension: GroupDimension
+    groups: list[DistributionGroup]
+
+
+class BandOutlier(BaseModel):
+    """An employee paid outside the P10-P90 band for their department and level."""
+
+    employee_code: str
+    full_name: str
+    department: Department
+    level: Level
+    amount_minor: int
+    currency_code: str
+    usd_amount_minor: int
+    band_low_usd_minor: int
+    band_high_usd_minor: int
+    position: Literal["below", "above"]
+    deviation_usd_minor: int
+
+
+class BandOutliers(BaseModel):
+    as_of: date
+    items: list[BandOutlier]
 
 
 class SalaryChangeIn(BaseModel):
