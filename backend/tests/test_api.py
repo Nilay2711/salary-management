@@ -262,6 +262,66 @@ def test_record_salary_change_for_unknown_employee_returns_404(
     assert response.status_code == 404
 
 
+def test_promotion_can_move_the_employee_to_a_new_level(
+    client, session: Session, currencies
+):
+    """A promotion that leaves the level untouched is incoherent data.
+
+    The salary record would say 'promotion' while the employee record still
+    reads L4, and every level-based analytic would be wrong.
+    """
+    _employee(session)
+
+    response = client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "1650000.00",
+            "currency_code": "INR",
+            "effective_from": "2023-07-01",
+            "reason": "promotion",
+            "new_level": "L5",
+        },
+    )
+
+    assert response.status_code == 201
+    assert client.get("/api/employees/ACME-00001").json()["level"] == "L5"
+
+
+def test_salary_change_without_a_new_level_leaves_the_level_alone(
+    client, session: Session, currencies
+):
+    _employee(session)
+
+    client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "1380000.00",
+            "currency_code": "INR",
+            "effective_from": "2022-04-01",
+            "reason": "annual_review",
+        },
+    )
+
+    assert client.get("/api/employees/ACME-00001").json()["level"] == "L4"
+
+
+def test_salary_change_rejects_an_unknown_level(client, session: Session, currencies):
+    _employee(session)
+
+    response = client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "1380000.00",
+            "currency_code": "INR",
+            "effective_from": "2022-04-01",
+            "reason": "promotion",
+            "new_level": "L99",
+        },
+    )
+
+    assert response.status_code == 422
+
+
 def test_backdated_correction_is_allowed(client, session: Session, currencies):
     """HR issues corrections dated in the past; the ledger accepts them."""
     _employee(

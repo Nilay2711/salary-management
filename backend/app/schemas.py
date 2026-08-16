@@ -134,6 +134,24 @@ class BandOutliers(BaseModel):
     items: list[BandOutlier]
 
 
+class CurrencyOut(BaseModel):
+    """A configured currency. The exponent lets the UI format amounts itself."""
+
+    code: str
+    name: str
+    minor_unit_exponent: int
+
+
+class Meta(BaseModel):
+    """Taxonomies and currencies the UI needs to build its controls."""
+
+    departments: list[str]
+    levels: list[str]
+    reasons: list[str]
+    countries: list[str]
+    currencies: list[CurrencyOut]
+
+
 class SalaryChangeIn(BaseModel):
     """A request to record a new salary.
 
@@ -141,9 +159,14 @@ class SalaryChangeIn(BaseModel):
     minor units server-side using the currency's own exponent, so callers never
     need to know how many decimal places a currency has. Send it as a JSON
     string to avoid any float representation in transit.
+
+    `new_level` is optional and moves the employee to a new level in the same
+    operation. A promotion that leaves the level unchanged would put the salary
+    record and the employee record into disagreement.
     """
 
     amount: Decimal = Field(gt=0, description="Amount in major units, e.g. '165000.00'")
     currency_code: str = Field(min_length=3, max_length=3)
     effective_from: date
     reason: SalaryChangeReason
+    new_level: Level | None = None

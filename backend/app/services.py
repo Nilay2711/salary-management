@@ -12,7 +12,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.enums import SalaryChangeReason
+from app.enums import Level, SalaryChangeReason
 from app.models import Currency, Employee, Salary
 from app.money import to_minor
 
@@ -48,13 +48,18 @@ def record_salary_change(
     currency_code: str,
     effective_from: date,
     reason: SalaryChangeReason,
+    new_level: Level | None = None,
 ) -> Salary:
-    """Append a salary record.
+    """Append a salary record, optionally moving the employee to a new level.
 
     Backdated records are accepted on purpose: HR issues corrections dated in
     the past, and the table is an append-only ledger rather than a mutable
     current-state row. A backdated entry that predates the latest record simply
     does not become the current salary.
+
+    The level lives on the employee rather than on the salary row because it is
+    current state, not a compensation event. Changing it alongside the salary
+    keeps a promotion coherent: the reason and the level agree.
 
     Raises:
         DomainError: unknown currency, or an effective date before the hire date.
@@ -74,6 +79,9 @@ def record_salary_change(
         effective_from=effective_from,
         reason=reason,
     )
+    if new_level is not None:
+        employee.level = new_level.value
+
     session.add(salary)
     session.commit()
     session.refresh(salary)

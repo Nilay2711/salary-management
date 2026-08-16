@@ -212,6 +212,7 @@ def record_salary_change(
             currency_code=payload.currency_code,
             effective_from=payload.effective_from,
             reason=payload.reason,
+            new_level=payload.new_level,
         )
     except services.NotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error

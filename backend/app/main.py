@@ -7,7 +7,7 @@ with a rule in it belongs in services.py or queries.py.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import analytics, employees
+from app.routers import analytics, employees, meta
 
 app = FastAPI(
     title="Salary Management",
@@ -27,6 +27,7 @@ app.add_middleware(
 
 app.include_router(employees.router)
 app.include_router(analytics.router)
+app.include_router(meta.router)
 
 
 @app.get("/api/health", tags=["health"])
