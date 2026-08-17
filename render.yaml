@@ -1,0 +1,19 @@
+# Deployment declared in the repo rather than configured in a dashboard, so it
+# is reviewable and reproducible.
+#
+# The free instance type has an ephemeral filesystem: the SQLite database is
+# recreated from the seed script on each cold start. That is acceptable, and
+# arguably useful, for a demo - every reviewer sees the same dataset. Salary
+# changes recorded through the UI do not survive a restart. Attaching a disk at
+# /app/backend would make them persist.
+
+services:
+  - type: web
+    name: salary-management
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: SEED_EMPLOYEES
+        value: "10000"
