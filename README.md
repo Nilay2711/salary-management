@@ -3,7 +3,7 @@
 Web-based salary management for an HR manager running compensation for 10,000 employees
 across 10 countries, replacing a spreadsheet workflow.
 
-**Live:** _add the Render URL here_
+**Live:** https://salary-management-3mvr.onrender.com
 **Demo video:** _add the link here_
 
 > The deployment runs on Render's free tier and sleeps after 15 minutes of inactivity. The
@@ -146,6 +146,10 @@ work for free.
 
 Nothing loads the full employee set into memory. Query plans, the two queries that needed
 restructuring to get here, and the known ceilings are in the design notes.
+
+The deployed instance responds in roughly 0.7–1.8s per request. That is network round-trip plus a
+shared-CPU free tier, not query time — the same queries against the same dataset take under
+100ms on a local machine.
 
 ## Documentation
 
