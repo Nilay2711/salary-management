@@ -1,0 +1,5 @@
+# Test-only dependencies. Kept out of the production image, which has no
+# reason to carry a test runner.
+-r requirements.txt
+pytest==9.1.1
+httpx==0.28.1
