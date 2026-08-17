@@ -25,3 +25,5 @@ Thumbs.db
 # Env
 .env
 .env.local
+# Local AI session transcript
+claude session.txt
