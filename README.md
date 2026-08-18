@@ -4,7 +4,7 @@ Web-based salary management for an HR manager running compensation for 10,000 em
 across 10 countries, replacing a spreadsheet workflow.
 
 **Live:** https://salary-management-3mvr.onrender.com
-**Demo video:** _add the link here_
+**Demo video:** https://docs.google.com/videos/d/1sA7VtRTiBGoSi6klQKjrli08wH-H6xjTnKQ_6L3ZO2M/play?usp=sharing
 
 > The deployment runs on Render's free tier and sleeps after 15 minutes of inactivity. The
 > first request after that takes around 50 seconds while the container starts. The filesystem
