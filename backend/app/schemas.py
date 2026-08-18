@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.enums import Department, GroupDimension, Level, SalaryChangeReason
 
@@ -170,3 +170,22 @@ class SalaryChangeIn(BaseModel):
     effective_from: date
     reason: SalaryChangeReason
     new_level: Level | None = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def strip_grouping_separators(cls, value: object) -> object:
+        """Accept "1,380,000.00" as well as "1380000.00".
+
+        HR types what they see on a payslip or copies it off a screen, and
+        thousands separators come with it. Rejecting a comma with a
+        "decimal_parsing" error is technically correct and useless to the
+        person typing.
+
+        Only commas and whitespace are removed, and the full stop is always
+        the decimal point. Locales that use a comma as the decimal separator
+        are deliberately not guessed at: "1,5" is genuinely ambiguous, and
+        silently picking an interpretation would be worse than rejecting it.
+        """
+        if isinstance(value, str):
+            return value.replace(",", "").strip()
+        return value

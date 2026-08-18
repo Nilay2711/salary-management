@@ -322,6 +322,60 @@ def test_salary_change_rejects_an_unknown_level(client, session: Session, curren
     assert response.status_code == 422
 
 
+def test_amount_accepts_thousands_separators(client, session: Session, currencies):
+    """HR types what they see: "1,380,000.00", copied from a payslip or a screen.
+
+    Rejecting a comma with a decimal_parsing error is technically correct and
+    useless to the person typing it.
+    """
+    _employee(session)
+
+    response = client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "1,380,000.00",
+            "currency_code": "INR",
+            "effective_from": "2022-04-01",
+            "reason": "annual_review",
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["amount_minor"] == 138000000
+
+
+def test_amount_accepts_surrounding_whitespace(client, session: Session, currencies):
+    _employee(session)
+
+    response = client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "  1380000.00 ",
+            "currency_code": "INR",
+            "effective_from": "2022-04-01",
+            "reason": "annual_review",
+        },
+    )
+
+    assert response.status_code == 201
+
+
+def test_amount_still_rejects_nonsense(client, session: Session, currencies):
+    _employee(session)
+
+    response = client.post(
+        "/api/employees/ACME-00001/salaries",
+        json={
+            "amount": "not a number",
+            "currency_code": "INR",
+            "effective_from": "2022-04-01",
+            "reason": "annual_review",
+        },
+    )
+
+    assert response.status_code == 422
+
+
 def test_backdated_correction_is_allowed(client, session: Session, currencies):
     """HR issues corrections dated in the past; the ledger accepts them."""
     _employee(

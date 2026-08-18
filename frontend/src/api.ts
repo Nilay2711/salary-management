@@ -101,6 +101,28 @@ export type SalaryChange = {
   new_level?: string | null
 }
 
+/**
+ * Turn an error body into something a person can read.
+ *
+ * FastAPI answers a business-rule failure with `detail` as a string, but a
+ * validation failure with `detail` as a list of objects. Rendering the list
+ * directly produces "[object Object]", which tells the user nothing.
+ */
+function errorMessage(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown })?.detail
+
+  if (typeof detail === 'string') return detail
+
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (item as { msg?: string })?.msg)
+      .filter(Boolean)
+    if (messages.length) return messages.join('. ')
+  }
+
+  return `Request failed (${status})`
+}
+
 /** Fetch JSON, surfacing the server's error detail rather than a bare status. */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
@@ -110,7 +132,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(body?.detail ?? `Request failed (${response.status})`)
+    throw new Error(errorMessage(body, response.status))
   }
 
   return response.json() as Promise<T>

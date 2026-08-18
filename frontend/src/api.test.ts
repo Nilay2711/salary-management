@@ -47,6 +47,24 @@ describe('request errors', () => {
     await expect(api.overview()).rejects.toThrow('Currency XYZ is not configured')
   })
 
+  it('joins validation errors, which arrive as a list of objects', async () => {
+    // Rendering the list directly would show "[object Object]".
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          detail: [
+            { type: 'decimal_parsing', loc: ['body', 'amount'], msg: 'Input should be a valid decimal' },
+          ],
+        }),
+      }),
+    )
+
+    await expect(api.overview()).rejects.toThrow('Input should be a valid decimal')
+  })
+
   it('falls back to the status code when there is no detail', async () => {
     vi.stubGlobal(
       'fetch',
